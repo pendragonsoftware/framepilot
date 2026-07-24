@@ -1,0 +1,99 @@
+name: Publish NuGet Packages
+
+# Builds, tests, and packs FramePilot.Engine, FramePilot.Player, and
+# FramePilot.Player.Ffmpeg.Windows, then pushes the resulting packages to
+# GitHub Packages. FramePilot.Player.Ffmpeg.MacCatalyst is GPL-3.0 licensed
+# (unlike the MIT-licensed Engine/Player) and needs a macOS/Xcode-capable
+# runner, so it's commented out of FramePilot.slnx for now — uncomment it
+# there once mac CI is in place.
+#
+# The version comes from <VersionPrefix> in Directory.Build.props. Bump it
+# before merging to main — pushing a version that already exists on the feed
+# fails the workflow on purpose, as a reminder to bump.
+#
+# To also publish to nuget.org: add a NUGET_API_KEY repo secret and uncomment
+# the "Push to NuGet.org" step below.
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  PACKAGE_OUTPUT_DIR: artifacts/packages
+
+jobs:
+  pack-and-publish:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore workloads
+        run: dotnet workload restore FramePilot.slnx
+
+      - name: Restore
+        run: dotnet restore FramePilot.slnx
+
+      - name: Build
+        run: dotnet build FramePilot.slnx -c Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/FramePilot.Engine.Tests/FramePilot.Engine.Tests.csproj -c Release --no-build
+
+      - name: Pack
+        # Packs every packable project in the solution (Engine, Player,
+        # Player.Ffmpeg.Windows); the test project is IsPackable=false and
+        # is skipped automatically.
+        run: dotnet pack FramePilot.slnx -c Release -o "${{ env.PACKAGE_OUTPUT_DIR }}"
+
+      - name: Add GitHub Packages source
+        run: >
+          dotnet nuget add source
+          --username ${{ github.actor }}
+          --password ${{ secrets.GITHUB_TOKEN }}
+          --store-password-in-clear-text
+          --name github
+          "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+
+      - name: Push to GitHub Packages
+        # Enumerate with Get-ChildItem and push each file by full path, rather
+        # than handing dotnet nuget push a wildcard: on windows-latest its own
+        # glob resolution doesn't reliably match PACKAGE_OUTPUT_DIR once GitHub
+        # Actions path substitution mixes / and \ separators.
+        run: |
+          $packages = Get-ChildItem -Path "${{ env.PACKAGE_OUTPUT_DIR }}" -Filter *.nupkg
+          if ($packages.Count -eq 0) {
+            Write-Error "No .nupkg files found in ${{ env.PACKAGE_OUTPUT_DIR }}"
+            exit 1
+          }
+          foreach ($pkg in $packages) {
+            dotnet nuget push $pkg.FullName --source github --api-key ${{ secrets.GITHUB_TOKEN }}
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      # - name: Push to NuGet.org
+      #   run: |
+      #     $packages = Get-ChildItem -Path "${{ env.PACKAGE_OUTPUT_DIR }}" -Filter *.nupkg
+      #     foreach ($pkg in $packages) {
+      #       dotnet nuget push $pkg.FullName --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }}
+      #       if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      #     }
+
+      - name: Upload packages as build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: ${{ env.PACKAGE_OUTPUT_DIR }}/*.nupkg

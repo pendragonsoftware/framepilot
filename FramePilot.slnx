@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/FramePilot.Engine/FramePilot.Engine.csproj" />
+  <Project Path="src/FramePilot.Player/FramePilot.Player.csproj" />
+  <Project Path="src/FramePilot.Player.Ffmpeg.Windows/FramePilot.Player.Ffmpeg.Windows.csproj" />
+  <!-- Needs a macOS/Xcode-capable runner to build. Re-enable once CI covers macCatalyst. -->
+  <!-- <Project Path="src/FramePilot.Player.Ffmpeg.MacCatalyst/FramePilot.Player.Ffmpeg.MacCatalyst.csproj" /> -->
+  <Project Path="tests/FramePilot.Engine.Tests/FramePilot.Engine.Tests.csproj" />
+</Solution>

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="FramePilot.Player.Sample.MainPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+    xmlns:controls="clr-namespace:FramePilot.Player;assembly=FramePilot.Player"
+    Title="FramePilot">
+    <Grid x:Name="Root"
+          BackgroundColor="{StaticResource FramePilotInk}"
+          HorizontalOptions="Fill"
+          VerticalOptions="Fill">
+        <controls:Viewer x:Name="Video" BackgroundColor="{StaticResource FramePilotInk}"/>
+        <controls:Controls x:Name="Controls" VerticalOptions="End"
+                           Viewer="{x:Reference Video}"/>
+
+        <Border x:Name="SettingsPanel"
+                IsVisible="False"
+                VerticalOptions="Start"
+                HorizontalOptions="Fill"
+                Margin="16,86"
+                Padding="14"
+                BackgroundColor="{StaticResource FramePilotPanel}"
+                Stroke="{StaticResource FramePilotPanelStroke}"
+                StrokeThickness="1">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="8" />
+            </Border.StrokeShape>
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+                <VerticalStackLayout Spacing="1">
+                    <Label Text="FramePilot"
+                           TextColor="{StaticResource FramePilotSurface}"
+                           FontAttributes="Bold"
+                           FontSize="20" />
+                    <Label x:Name="CacheModeLabel"
+                           TextColor="{StaticResource Secondary}"
+                           FontSize="13" />
+                </VerticalStackLayout>
+
+                <HorizontalStackLayout Grid.Row="1" Spacing="8">
+                    <Label Text="Use GPU" TextColor="{StaticResource FramePilotSurface}" FontSize="13" WidthRequest="60" VerticalOptions="Center"/>
+                    <Switch x:Name="UseGpuSwitch" Toggled="UseGpuSwitch_Toggled"/>
+                    <Label x:Name="UseGpuLabel" TextColor="{StaticResource Secondary}" FontSize="12" VerticalOptions="Center"/>
+                </HorizontalStackLayout>
+
+                <HorizontalStackLayout Grid.Row="2" Spacing="12">
+                    <Label Text="Playback rate" TextColor="{StaticResource FramePilotSurface}" FontAttributes="Bold" FontSize="13" VerticalOptions="Center"/>
+                    <RadioButton Content="0.5x" GroupName="PlaybackRate" Value="0.5" TextColor="{StaticResource FramePilotSurface}" CheckedChanged="PlaybackRateRadio_CheckedChanged"/>
+                    <RadioButton Content="1x" GroupName="PlaybackRate" Value="1" TextColor="{StaticResource FramePilotSurface}" IsChecked="True" CheckedChanged="PlaybackRateRadio_CheckedChanged"/>
+                    <RadioButton Content="2x" GroupName="PlaybackRate" Value="2" TextColor="{StaticResource FramePilotSurface}" CheckedChanged="PlaybackRateRadio_CheckedChanged"/>
+                </HorizontalStackLayout>
+
+                <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                    <Label Text="RAM" TextColor="{StaticResource FramePilotSurface}" FontSize="13" WidthRequest="44" VerticalOptions="Center"/>
+                    <Slider x:Name="RamCacheBudgetSlider" Grid.Column="1" Minimum="32" Maximum="2048"
+                            ValueChanged="RamCacheBudgetSlider_ValueChanged"/>
+                    <Label x:Name="RamCacheBudgetLabel" Grid.Column="2" TextColor="{StaticResource Secondary}" FontSize="13" VerticalOptions="Center"/>
+
+                    <Label Grid.Row="1" Text="GPU" TextColor="{StaticResource FramePilotSurface}" FontSize="13" WidthRequest="44" VerticalOptions="Center"/>
+                    <Slider x:Name="GpuCacheBudgetSlider" Grid.Row="1" Grid.Column="1" Minimum="32" Maximum="4096"
+                            ValueChanged="GpuCacheBudgetSlider_ValueChanged"/>
+                    <Label x:Name="GpuCacheBudgetLabel" Grid.Row="1" Grid.Column="2" TextColor="{StaticResource Secondary}" FontSize="13" VerticalOptions="Center"/>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <ImageButton x:Name="SettingsToggleButton"
+                     Source="framepilot_mark.png"
+                     WidthRequest="72"
+                     HeightRequest="54"
+                     Padding="8"
+                     BackgroundColor="{StaticResource FramePilotSurface}"
+                     BorderColor="{StaticResource FramePilotPanelStroke}"
+                     BorderWidth="1"
+                     CornerRadius="8"
+                     HorizontalOptions="Start"
+                     VerticalOptions="Start"
+                     Margin="16,16,0,96"
+                     Aspect="AspectFit"
+                     Clicked="SettingsToggleButton_Clicked" />
+    </Grid>
+</ContentPage>

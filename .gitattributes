@@ -1,0 +1,2 @@
+/src/FramePilot.Player.Ffmpeg.Windows/runtimes/win-x64/native/*.dll filter=lfs diff=lfs merge=lfs -text
+/src/FramePilot.Player.Ffmpeg.Windows/runtimes/win-x64/native/*.exe filter=lfs diff=lfs merge=lfs -text
