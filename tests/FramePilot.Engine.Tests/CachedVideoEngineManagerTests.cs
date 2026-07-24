@@ -40,6 +40,32 @@ public sealed class CachedVideoEngineManagerTests
     }
 
     [Fact]
+    public void AddVideoEngine_ResolvedTwiceFromSameProvider_ReturnsIndependentManagers()
+    {
+        if (!NativeVideoTestAssets.TryConfigureNativeDependencies())
+        {
+            return;
+        }
+
+        // Mirrors how a typical MAUI app resolves services: directly from the root
+        // provider, with no explicit scope per video. IVideoEngineManager/IVideoEngineFactory
+        // must be Transient (not Scoped) for this to yield two independent managers instead of
+        // silently sharing one - see the DI registrations in FramePilot.Engine/DependencyInjection.cs
+        // and FramePilot.Player.Ffmpeg.Windows/DependencyInjection.cs.
+        var provider = new ServiceCollection()
+            .AddVideoEngine(PixelFormat.BGRA, useGpu: false, initialCacheBudgetMb: 16)
+            .AddFfmpegWindowsVideoEngine()
+            .BuildServiceProvider();
+
+        using var first = provider.GetRequiredService<IVideoEngineManager>();
+        using var second = provider.GetRequiredService<IVideoEngineManager>();
+
+        Assert.NotSame(first, second);
+        Assert.False(first.IsOpen);
+        Assert.False(second.IsOpen);
+    }
+
+    [Fact]
     public async Task CachedManager_WithSampleVideo_OpensCachesAndRendersFrame()
     {
         if (!NativeVideoTestAssets.TryFindRunnableSampleVideo(out var sample))

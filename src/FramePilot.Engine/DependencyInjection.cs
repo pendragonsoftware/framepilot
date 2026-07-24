@@ -15,7 +15,7 @@ public static class DependencyInjection
         bool cachingEnabled = true)
     {
         services.AddSingleton<IFrameFactory, FrameFactory>();
-        services.AddScoped<IVideoEngineManager>(sp =>
+        services.AddTransient<IVideoEngineManager>(sp =>
         {
             return new VideoEngineManager(
                 sp.GetRequiredService<IVideoEngineFactory>(),

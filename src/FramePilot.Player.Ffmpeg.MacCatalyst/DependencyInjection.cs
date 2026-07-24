@@ -9,7 +9,7 @@ public static class DependencyInjection
     public static IServiceCollection AddFfmpegMacCatalystVideoEngine(this IServiceCollection services)
     {
         NativeBootstrap.Init();
-        services.AddScoped<IVideoEngineFactory, FfmpegVideoEngineFactory>();
+        services.AddTransient<IVideoEngineFactory, FfmpegVideoEngineFactory>();
 
         return services;
     }

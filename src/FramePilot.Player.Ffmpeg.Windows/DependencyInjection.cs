@@ -9,7 +9,7 @@ public static class DependencyInjection
     public static IServiceCollection AddFfmpegWindowsVideoEngine(this IServiceCollection services)
     {
         Internal.NativeBootstrap.Init();
-        services.AddScoped<IVideoEngineFactory, FfmpegVideoEngineFactory>();
+        services.AddTransient<IVideoEngineFactory, FfmpegVideoEngineFactory>();
 
         return services;
     }
