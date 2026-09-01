@@ -33,6 +33,13 @@ struct FilterConfig {
     AVPixelFormat src_fmt = AV_PIX_FMT_NONE;
     int out_fmt = 0;
     int rotation_deg = 0;
+    // Colorimetry of the source (AVColorTransferCharacteristic etc. as ints).
+    // HDR sources (PQ/HLG) get a tone-mapping chain inserted into the graph.
+    // Note AVCOL_SPC_RGB is 0, so "not set" must be the UNSPECIFIED values.
+    int color_trc = AVCOL_TRC_UNSPECIFIED;
+    int color_primaries = AVCOL_PRI_UNSPECIFIED;
+    int colorspace = AVCOL_SPC_UNSPECIFIED;
+    int color_range = AVCOL_RANGE_UNSPECIFIED;
 };
 
 class Filtergraph {
@@ -40,15 +47,24 @@ public:
     Filtergraph();
     ~Filtergraph();
 
-    void BuildIfNeeded(AVStream* vstream, int src_w, int src_h, AVPixelFormat src_fmt, PixelFormat out_fmt, int rotation_deg);
+    void BuildIfNeeded(AVStream* vstream, int src_w, int src_h, AVPixelFormat src_fmt, PixelFormat out_fmt, int rotation_deg,
+        int color_trc = AVCOL_TRC_UNSPECIFIED, int color_primaries = AVCOL_PRI_UNSPECIFIED,
+        int colorspace = AVCOL_SPC_UNSPECIFIED, int color_range = AVCOL_RANGE_UNSPECIFIED);
+    // Rebuild (if needed) from the actual decoded frame's properties. Hardware
+    // decoding downloads to NV12/P010 rather than the open-time codec pix_fmt,
+    // so this must be called per frame before ApplyRotationIfNeeded.
+    void BuildForFrameIfNeeded(AVStream* vstream, const AVFrame* frame, PixelFormat out_fmt, int rotation_deg);
     void Destroy();
     AVFrame* ApplyRotationIfNeeded(AVFrame* frame);
     PackedFrame RenderToPackedFrameFreeFilterFrame(AVFrame* filt, int32_t frame_index, int64_t pts, PixelFormat format);
+
+    // PQ (SMPTE 2084) and HLG (ARIB STD-B67) sources need tone mapping to SDR.
+    static bool IsHdrTransfer(int color_trc);
 private:
     void PackBGRA(AVFrame* frame, PackedFrame& out);
     void PackYUV420P(AVFrame* frame, PackedFrame& out);
     void PackNV12(AVFrame* frame, PackedFrame& out);
-    std::string make_filter_descr(AVPixelFormat src_fmt, PixelFormat out_fmt, int rotation_deg) const;
+    std::string make_filter_descr(AVPixelFormat src_fmt, PixelFormat out_fmt, int rotation_deg, bool tonemap_hdr) const;
 private:
     // Filters (cached)
     AVFilterGraph* filter_graph_{};

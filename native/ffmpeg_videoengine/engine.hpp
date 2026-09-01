@@ -32,6 +32,9 @@ struct VFS_VideoInfo {
     int32_t frame_count{};
     int32_t timebase_num{};
     int32_t timebase_den{};
+    // First video pts (stream time_base units); non-zero when the container has
+    // an edit-list/start offset. Frame index estimates are relative to this.
+    int64_t start_time_pts{};
     int64_t duration_ms{};
     size_t key_frame_count{};
 
@@ -144,6 +147,7 @@ private:
     void PerformSeekToPts(int32_t frame_index, int64_t pts, KeyFrameBookends bookends, bool exact);
     NextPacketResult NextPacket();
 
+    bool TryOpenAudioStream(int stream_index);
     void DecodeAudioRange(int32_t startFrame, int32_t count, const std::shared_ptr<std::atomic_bool>& cancelToken);
     void DispatchAudio(int32_t frameIndex, const uint8_t* pcm, int32_t pcmSize);
     std::vector<uint8_t> ApplyAudioPlaybackRate(const uint8_t* pcm, int32_t pcmSize) const;

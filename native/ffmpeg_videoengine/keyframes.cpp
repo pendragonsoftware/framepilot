@@ -34,14 +34,13 @@ void Keyframes::BuildPtsToKeyframeMappings(AVFormatContext* fmt_ctx,
 
     while (keys < max_keys) {
         int ret = av_read_frame(fmt_ctx, pkt);
-        if (ret == AVERROR_EOF) break;
-        if (ret < 0) { av_packet_unref(pkt); continue; }
+        if (ret < 0) { av_packet_unref(pkt); break; }
 
         if (pkt->stream_index == vstream_idx) {
             if (pkt->flags & AV_PKT_FLAG_KEY) {
                 int64_t ts = (pkt->pts != AV_NOPTS_VALUE) ? pkt->pts : pkt->dts;
                 if (ts != AV_NOPTS_VALUE) {
-                    double seconds = av_q2d(tb) * ts;
+                    double seconds = av_q2d(tb) * (ts - video_info_->start_time_pts);
                     int est_index = (int)std::llround(seconds * video_info_->fps);
 
                     kf_pts_to_frame_[ts] = est_index;
@@ -104,7 +103,7 @@ int32_t Keyframes::PtsToFrameIndex(int64_t pts) const
     if (kf_points_.size() == 1) {
         // frame ~= time_seconds * fps
         AVRational tb{ video_info_->timebase_num, video_info_->timebase_den };
-        double sec = av_q2d(tb) * pts;
+        double sec = av_q2d(tb) * (pts - video_info_->start_time_pts);
         return (int32_t)std::llround(sec * video_info_->fps);
     }
 
@@ -128,7 +127,7 @@ int32_t Keyframes::PtsToFrameIndex(int64_t pts) const
         if (dPts <= 0 || dFrm <= 0) {
             // fallback to naive time-based estimate
             AVRational tb{ video_info_->timebase_num, video_info_->timebase_den };
-            double sec = av_q2d(tb) * pts;
+            double sec = av_q2d(tb) * (pts - video_info_->start_time_pts);
             return (int32_t)std::llround(sec * video_info_->fps);
         }
 
@@ -170,7 +169,7 @@ int32_t Keyframes::PtsToFrameIndex(int64_t pts) const
 
     // If we somehow didn't return inside the loop, fallback to naive
     AVRational tb{ video_info_->timebase_num, video_info_->timebase_den };
-    double sec = av_q2d(tb) * pts;
+    double sec = av_q2d(tb) * (pts - video_info_->start_time_pts);
     return (int32_t)std::llround(sec * video_info_->fps);
 }
 
@@ -185,7 +184,7 @@ int64_t Keyframes::FrameToPtsEstimate(int32_t frame_index) const {
     if (video_info_->fps <= 0) return AV_NOPTS_VALUE;
     double sec = frame_index / video_info_->fps;
     AVRational tb{ video_info_->timebase_num, video_info_->timebase_den };
-    return (int64_t)std::llround(sec / av_q2d(tb));
+    return (int64_t)std::llround(sec / av_q2d(tb)) + video_info_->start_time_pts;
 }
 
 int Keyframes::GetKeyFrameIndexForFrameIndex(int32_t frame_index) const {

@@ -1,6 +1,11 @@
 #include "filtergraph.hpp"
 #include "engine.hpp"
+#include <cstring>
 #include <stdexcept>
+
+extern "C" {
+#include <libavutil/pixdesc.h>
+}
 
 static void throw_ff(int err, const char* where) {
     char buf[256]; av_strerror(err, buf, sizeof(buf));
@@ -14,20 +19,50 @@ Filtergraph::~Filtergraph() {
     Destroy();
 }
 
+bool Filtergraph::IsHdrTransfer(int color_trc) {
+    return color_trc == AVCOL_TRC_SMPTE2084       // PQ (HDR10, Dolby Vision base layers)
+        || color_trc == AVCOL_TRC_ARIB_STD_B67;   // HLG (default iPhone HDR)
+}
+
+void Filtergraph::BuildForFrameIfNeeded(AVStream* vstream,
+    const AVFrame* frame,
+    PixelFormat out_fmt,
+    int rotation_deg) {
+    BuildIfNeeded(vstream,
+        frame->width,
+        frame->height,
+        static_cast<AVPixelFormat>(frame->format),
+        out_fmt,
+        rotation_deg,
+        static_cast<int>(frame->color_trc),
+        static_cast<int>(frame->color_primaries),
+        static_cast<int>(frame->colorspace),
+        static_cast<int>(frame->color_range));
+}
+
 void Filtergraph::BuildIfNeeded(AVStream* vstream,
     int src_w,
     int src_h,
     AVPixelFormat src_fmt,
     PixelFormat out_fmt,
-    int rotation_deg) {
+    int rotation_deg,
+    int color_trc,
+    int color_primaries,
+    int colorspace,
+    int color_range) {
     std::lock_guard<std::mutex> lk(mtx_);
-    FilterConfig wanted{ src_w, src_h, src_fmt, static_cast<int>(out_fmt), rotation_deg };
+    FilterConfig wanted{ src_w, src_h, src_fmt, static_cast<int>(out_fmt), rotation_deg,
+        color_trc, color_primaries, colorspace, color_range };
     if (filter_graph_
         && current_.src_w == wanted.src_w
         && current_.src_h == wanted.src_h
         && current_.src_fmt == wanted.src_fmt
         && current_.out_fmt == wanted.out_fmt
-        && current_.rotation_deg == wanted.rotation_deg) {
+        && current_.rotation_deg == wanted.rotation_deg
+        && current_.color_trc == wanted.color_trc
+        && current_.color_primaries == wanted.color_primaries
+        && current_.colorspace == wanted.colorspace
+        && current_.color_range == wanted.color_range) {
         return; // nothing to do
     }
 
@@ -47,6 +82,23 @@ void Filtergraph::BuildIfNeeded(AVStream* vstream,
         "video_size=%dx%d:pix_fmt=%d:time_base=%d/%d:pixel_aspect=%d/%d",
         src_w, src_h, src_fmt, tb.num, tb.den, sar.num, sar.den);
 
+    // Declare the source colorimetry on the buffersrc link when it's known.
+    // Filters inserted automatically during negotiation (e.g. the P010 -> planar
+    // conversion on the hwaccel path) propagate the link's negotiated colorspace;
+    // leaving it unspecified makes zscale fail with "no path between colorspaces".
+    if (colorspace != AVCOL_SPC_UNSPECIFIED) {
+        if (const char* csp_name = av_color_space_name(static_cast<AVColorSpace>(colorspace))) {
+            size_t len = strlen(args);
+            snprintf(args + len, sizeof(args) - len, ":colorspace=%s", csp_name);
+        }
+    }
+    if (color_range != AVCOL_RANGE_UNSPECIFIED) {
+        if (const char* range_name = av_color_range_name(static_cast<AVColorRange>(color_range))) {
+            size_t len = strlen(args);
+            snprintf(args + len, sizeof(args) - len, ":range=%s", range_name);
+        }
+    }
+
     int ret = avfilter_graph_create_filter(&buffersrc_ctx_, buffersrc, "in", args, nullptr, filter_graph_);
     if (ret < 0) throw_ff(ret, "avfilter_graph_create_filter(buffersrc)");
 
@@ -54,7 +106,7 @@ void Filtergraph::BuildIfNeeded(AVStream* vstream,
     if (ret < 0) throw_ff(ret, "avfilter_graph_create_filter(buffersink)");
 
     // Build middle chain
-    std::string descr = make_filter_descr(src_fmt, out_fmt, rotation_deg);
+    std::string descr = make_filter_descr(src_fmt, out_fmt, rotation_deg, IsHdrTransfer(color_trc));
     AVFilterInOut* outputs = avfilter_inout_alloc();
     AVFilterInOut* inputs = avfilter_inout_alloc();
     if (!outputs || !inputs) throw std::bad_alloc();
@@ -257,9 +309,26 @@ void Filtergraph::PackNV12(AVFrame* frame, PackedFrame& out)
     out.plane2 = nullptr; out.plane2Size = 0;
 }
 
-std::string Filtergraph::make_filter_descr(AVPixelFormat src_fmt, PixelFormat out_fmt, int rotation_deg) const {
-    // Build a once-per-stream filter chain: buffer -> (transpose/rotate) -> format -> buffersink
+std::string Filtergraph::make_filter_descr(AVPixelFormat src_fmt, PixelFormat out_fmt, int rotation_deg, bool tonemap_hdr) const {
+    // Build a once-per-stream filter chain:
+    // buffer -> (tone map HDR->SDR) -> (transpose/rotate) -> format -> buffersink
     // Handle 0/90/180/270 via transpose/rotate filters.
+
+    // BT.2020 PQ/HLG sources (iPhone HDR, including the HLG base layer of Dolby
+    // Vision profile 8.4) are tone-mapped to BT.709 SDR; without this the
+    // BGRA/YUV outputs read the 2020 signal as 709 and come out washed out.
+    // zscale/tonemap take input colorimetry from the frame properties.
+    std::string tonemap;
+    if (tonemap_hdr) {
+        tonemap =
+            "zscale=transfer=linear:npl=100,"
+            "format=gbrpf32le,"
+            "zscale=primaries=bt709,"
+            "tonemap=tonemap=hable:desat=0,"
+            "zscale=transfer=bt709:matrix=bt709:range=limited,"
+            "format=yuv420p,";
+    }
+
     std::string rotate;
     switch (rotation_deg) {
     case 0:   rotate = ""; break;
@@ -274,5 +343,5 @@ std::string Filtergraph::make_filter_descr(AVPixelFormat src_fmt, PixelFormat ou
         case PixelFormat::YUV420P: fmt = "format=yuv420p"; break;
         case PixelFormat::NV12:    fmt = "format=nv12"; break;
     }
-    return rotate + fmt;
+    return tonemap + rotate + fmt;
 }

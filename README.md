@@ -237,6 +237,8 @@ runtimes/win-x64/native
 
 The C++ project in `native/ffmpeg_videoengine` copies its post-build output into the Windows x64 package runtime folder so local package builds pick up the latest native bridge.
 
+iPhone-recorded MOVs are first-class citizens: HEVC 10-bit decodes through both the software and D3D11VA paths (with transparent software fallback), BT.2020 HLG/PQ HDR - including the HLG base layer of Dolby Vision profile 8.4 - is tone-mapped to SDR for playback frames and poster frames, display-matrix rotation is applied to the decoded pixels, seeks are frame accurate across long GOPs, and multi-track audio picks the default decodable track. See [CHANGELOG.md](CHANGELOG.md) for details.
+
 
 ### FFmpeg License
 

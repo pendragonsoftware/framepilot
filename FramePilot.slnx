@@ -1,4 +1,10 @@
 <Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="native/ffmpeg_videoengine/ffmpeg_videoengine.vcxproj" Id="5191e1bf-036c-4786-98f3-e9a9d6b17d7b" />
   <Project Path="src/FramePilot.Engine/FramePilot.Engine.csproj" />
   <Project Path="src/FramePilot.Player/FramePilot.Player.csproj" />
   <Project Path="src/FramePilot.Player.Ffmpeg.Windows/FramePilot.Player.Ffmpeg.Windows.csproj" />

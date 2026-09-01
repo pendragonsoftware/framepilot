@@ -191,8 +191,17 @@ VFS_VideoInfo Engine::OpenFastWithOptions(const std::string& path, PixelFormat f
         rotated_h_ = src_h;
     }
 
-    // Cache filter graph for this stream
-    filter_graph_.BuildIfNeeded(vstream_, src_w, src_h, dec_ctx_->pix_fmt, out_fmt_, rotation_deg_);
+    // Cache filter graph for this stream. This is validation/warm-up only: the
+    // graph is rebuilt from real frame properties during decode (see DecodePlan),
+    // which matters for hwaccel where downloaded frames arrive as NV12/P010
+    // rather than the codec's nominal pix_fmt.
+    if (dec_ctx_->pix_fmt != AV_PIX_FMT_NONE) {
+        filter_graph_.BuildIfNeeded(vstream_, src_w, src_h, dec_ctx_->pix_fmt, out_fmt_, rotation_deg_,
+            static_cast<int>(vstream_->codecpar->color_trc),
+            static_cast<int>(vstream_->codecpar->color_primaries),
+            static_cast<int>(vstream_->codecpar->color_space),
+            static_cast<int>(vstream_->codecpar->color_range));
+    }
 
     LOG("Built filter graph");
     // Fill info_
@@ -215,6 +224,7 @@ VFS_VideoInfo Engine::OpenFastWithOptions(const std::string& path, PixelFormat f
     info_.frame_count = frame_info->frame_count;
     Timebase* tb = MetadataExtractor::retrieveTimeBase(vstream_);
     info_.timebase_num = tb->num; info_.timebase_den = tb->den;
+    info_.start_time_pts = (vstream_->start_time != AV_NOPTS_VALUE) ? vstream_->start_time : 0;
     info_.duration_ms = frame_info->duration_ms;
 
     // Build keyframe map
@@ -225,6 +235,9 @@ VFS_VideoInfo Engine::OpenFastWithOptions(const std::string& path, PixelFormat f
     // Detect/open audio stream (optional - many sources are video-only). Failure to open audio is
     // not fatal to Open()/OpenFast(): info_.has_audio simply stays false. When audio decode is
     // disabled for this engine, keep source metadata but avoid decoder/resampler allocation.
+    // iPhone MOVs can carry several audio tracks (e.g. default stereo AAC plus a
+    // spatial-audio track): start from av_find_best_stream's pick, then fall back
+    // to the remaining audio streams until one actually decodes + resamples.
     int aret = av_find_best_stream(fmt_ctx_, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
     if (aret >= 0) {
         AVStream* detected_audio_stream = fmt_ctx_->streams[aret];
@@ -236,44 +249,11 @@ VFS_VideoInfo Engine::OpenFastWithOptions(const std::string& path, PixelFormat f
             info_.audio_timebase_den = detected_audio_stream->time_base.den;
         }
         else {
-            astream_idx_ = aret;
-            astream_ = detected_audio_stream;
-
-            const AVCodec* adec = avcodec_find_decoder(astream_->codecpar->codec_id);
-            if (adec) {
-                adec_ctx_ = avcodec_alloc_context3(adec);
-                if (adec_ctx_
-                    && avcodec_parameters_to_context(adec_ctx_, astream_->codecpar) >= 0
-                    && avcodec_open2(adec_ctx_, adec, nullptr) >= 0) {
-
-                    AVChannelLayout outLayout = AV_CHANNEL_LAYOUT_STEREO;
-                    SwrContext* swr = nullptr;
-                    int swrRet = swr_alloc_set_opts2(&swr,
-                        &outLayout, AV_SAMPLE_FMT_S16, kOutSampleRate,
-                        &adec_ctx_->ch_layout, adec_ctx_->sample_fmt, adec_ctx_->sample_rate,
-                        0, nullptr);
-
-                    if (swrRet >= 0 && swr && swr_init(swr) >= 0) {
-                        swr_ctx_ = swr;
-                        info_.has_audio = true;
-                        info_.audio_sample_rate = kOutSampleRate;
-                        info_.audio_channels = kOutChannels;
-                        info_.audio_timebase_num = astream_->time_base.num;
-                        info_.audio_timebase_den = astream_->time_base.den;
-                    }
-                    else {
-                        if (swr) swr_free(&swr);
-                        avcodec_free_context(&adec_ctx_);
-                        adec_ctx_ = nullptr;
-                        astream_ = nullptr;
-                        astream_idx_ = -1;
-                    }
-                }
-                else {
-                    if (adec_ctx_) avcodec_free_context(&adec_ctx_);
-                    adec_ctx_ = nullptr;
-                    astream_ = nullptr;
-                    astream_idx_ = -1;
+            if (!TryOpenAudioStream(aret)) {
+                for (unsigned i = 0; i < fmt_ctx_->nb_streams; ++i) {
+                    if (static_cast<int>(i) == aret) continue;
+                    if (fmt_ctx_->streams[i]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+                    if (TryOpenAudioStream(static_cast<int>(i))) break;
                 }
             }
         }
@@ -283,6 +263,48 @@ VFS_VideoInfo Engine::OpenFastWithOptions(const std::string& path, PixelFormat f
     StartWorkerIfNeeded();
 
     return info_;
+}
+
+// Attempts to open the given audio stream (decoder + stereo S16 resampler). On
+// success fills the audio fields of info_ and returns true; on failure leaves
+// the engine with no audio stream selected and returns false.
+bool Engine::TryOpenAudioStream(int stream_index) {
+    astream_idx_ = stream_index;
+    astream_ = fmt_ctx_->streams[stream_index];
+
+    const AVCodec* adec = avcodec_find_decoder(astream_->codecpar->codec_id);
+    if (adec) {
+        adec_ctx_ = avcodec_alloc_context3(adec);
+        if (adec_ctx_
+            && avcodec_parameters_to_context(adec_ctx_, astream_->codecpar) >= 0
+            && avcodec_open2(adec_ctx_, adec, nullptr) >= 0) {
+
+            AVChannelLayout outLayout = AV_CHANNEL_LAYOUT_STEREO;
+            SwrContext* swr = nullptr;
+            int swrRet = swr_alloc_set_opts2(&swr,
+                &outLayout, AV_SAMPLE_FMT_S16, kOutSampleRate,
+                &adec_ctx_->ch_layout, adec_ctx_->sample_fmt, adec_ctx_->sample_rate,
+                0, nullptr);
+
+            if (swrRet >= 0 && swr && swr_init(swr) >= 0) {
+                swr_ctx_ = swr;
+                info_.has_audio = true;
+                info_.audio_sample_rate = kOutSampleRate;
+                info_.audio_channels = kOutChannels;
+                info_.audio_timebase_num = astream_->time_base.num;
+                info_.audio_timebase_den = astream_->time_base.den;
+                return true;
+            }
+
+            if (swr) swr_free(&swr);
+        }
+        if (adec_ctx_) avcodec_free_context(&adec_ctx_);
+        adec_ctx_ = nullptr;
+    }
+
+    astream_ = nullptr;
+    astream_idx_ = -1;
+    return false;
 }
 
 void Engine::Close() {
@@ -591,9 +613,13 @@ void Engine::WorkerLoop() {
             } break;
             }
         }
-        catch (...) {
-            // Swallow exceptions to keep worker alive; log if needed.
+        catch (const std::exception& ex) {
+            // Swallow exceptions to keep worker alive.
             // (Decoding errors are expected for some content and shouldn't crash the app.)
+            LOG(std::string("Decode request failed: ") + ex.what());
+        }
+        catch (...) {
+            LOG("Decode request failed: unknown native exception");
         }
 
         // Job finished (naturally or by cancellation). Loop to next job (if any).
@@ -649,6 +675,13 @@ void Engine::DecodePlan(DecodePlanSpec& plan,
                 if (!sentGpuFrame || open_options_.require_cpu_readable_frames) {
                     hwaccel_.DownloadIfHW(frame_);
 
+                    // iPhone Dolby Vision (profile 8.4) carries an RPU on top of a
+                    // plain HLG base layer; drop the DV side data so downstream only
+                    // ever sees the base layer's own colorimetry.
+                    av_frame_remove_side_data(frame_, AV_FRAME_DATA_DOVI_RPU_BUFFER);
+                    av_frame_remove_side_data(frame_, AV_FRAME_DATA_DOVI_METADATA);
+
+                    filter_graph_.BuildForFrameIfNeeded(vstream_, frame_, out_fmt_, rotation_deg_);
                     AVFrame* filt = filter_graph_.ApplyRotationIfNeeded(frame_);
                     if (filt)
                     {
