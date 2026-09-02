@@ -4,7 +4,10 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="native/ffmpeg_videoengine/ffmpeg_videoengine.vcxproj" Id="5191e1bf-036c-4786-98f3-e9a9d6b17d7b" />
+  <!-- The native engine lives in FramePilot.Native.slnx: a vcxproj can only be loaded by
+       Visual Studio's MSBuild (VCTargetsPath), and CI runs everything here through the dotnet
+       CLI, which has no C++ targets. The packages ship the prebuilt, committed
+       runtimes\win-x64\native\ffmpeg_videoengine.dll, so CI never compiles it. -->
   <Project Path="src/FramePilot.Engine/FramePilot.Engine.csproj" />
   <Project Path="src/FramePilot.Player/FramePilot.Player.csproj" />
   <Project Path="src/FramePilot.Player.Ffmpeg.Windows/FramePilot.Player.Ffmpeg.Windows.csproj" />

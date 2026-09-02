@@ -1,0 +1,11 @@
+<Solution>
+  <!-- The native ffmpeg engine, kept out of FramePilot.slnx so the dotnet CLI (which cannot
+       load C++ projects) can restore/build/pack the managed solution in CI. Open this one in
+       Visual Studio when working on the native engine; the built DLL is committed to
+       src/FramePilot.Player.Ffmpeg.Windows/runtimes/win-x64/native/. -->
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="native/ffmpeg_videoengine/ffmpeg_videoengine.vcxproj" Id="5191e1bf-036c-4786-98f3-e9a9d6b17d7b" />
+</Solution>
