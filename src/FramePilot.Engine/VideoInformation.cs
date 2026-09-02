@@ -10,7 +10,7 @@ public sealed class VideoInformation
     public required int FrameCount { get; init; }
     public (int Num, int Den) TimeBase { get; init; }
     public DateTimeOffset? CreationTime { get; init; }
-    public (double Longitude, double Latitude, double Altitude)? Location { get; init; }
+    public (double Latitude, double Longitude, double? Altitude)? Location { get; init; }
     public TimeSpan Duration { get; init; }
     public string? DeviceMake { get; init; }
     public string? DeviceModel { get; init; }

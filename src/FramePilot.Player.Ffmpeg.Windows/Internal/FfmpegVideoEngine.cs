@@ -186,7 +186,11 @@ internal sealed class FfmpegVideoEngine : IVideoEngine
             Duration = TimeSpan.FromMilliseconds(Math.Max(0, result.info.duration_ms)),
             DeviceMake = deviceMake,
             DeviceModel = deviceModel,
-            Location = null,//result.info.location_valid != 0 ? (result.info.location_longitude, result.info.location_latitude, result.info.location_altitude) : null
+            Location = result.info.location_valid != 0
+                ? (result.info.location_latitude,
+                   result.info.location_longitude,
+                   double.IsNaN(result.info.location_altitude) ? null : (double?)result.info.location_altitude)
+                : null,
             HasAudio = result.info.has_audio != 0,
             AudioSampleRate = result.info.audio_sample_rate,
             AudioChannels = result.info.audio_channels
